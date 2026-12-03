@@ -79,6 +79,14 @@ Or run the extension directly without installing:
 pi -e /path/to/pi-search-tool/extensions/index.ts
 ```
 
+## Shared service mode
+
+To use a remote `search-headless serve` instance instead of a local binary, set `SEARCH_HEADLESS_API_URL` to the HTTPS base URL in the environment that starts Pi and supply `SEARCH_HEADLESS_API_TOKEN` through your secret store.
+Do not include `/v1` in the base URL.
+The server selects the search provider. Clients do not need SearXNG credentials or a browser in this mode.
+If the service is unreachable, the tool reports an error instead of silently running the query locally.
+Leave `SEARCH_HEADLESS_API_URL` unset to use the local CLI.
+
 ## Configuration
 
 When you install a pi package, it's automatically added to your settings. You can also manually add it to your Pi configuration:

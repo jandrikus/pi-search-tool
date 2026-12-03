@@ -139,6 +139,21 @@ function searchSettings(): { engine: SearchEngine; url?: string } {
  * search-headless is one executable with `search` and `fetch` subcommands; it
  * used to install two separate commands, `search-web` and `fetch-content`.
  */
+async function remoteRequest(tool: "search" | "fetch", params: object, signal?: AbortSignal): Promise<string> {
+  const base = new URL(process.env.SEARCH_HEADLESS_API_URL!);
+  if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash) {
+    throw new Error("SEARCH_HEADLESS_API_URL must be an HTTPS base URL without credentials, query, or fragment.");
+  }
+  const token = process.env.SEARCH_HEADLESS_API_TOKEN;
+  if (!token) throw new Error("Set SEARCH_HEADLESS_API_TOKEN to use the remote service.");
+  base.pathname = `${base.pathname.replace(/\/$/, "")}/v1/${tool}`;
+  const timeout = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
+  const response = await fetch(base, { method: "POST", redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(params) });
+  if (!response.ok) throw new Error(`Search service returned HTTP ${response.status}`);
+  return response.text();
+}
+
 async function resolveSearchHeadless(): Promise<string> {
   try {
     const { stdout } = await execFileAsync("which", ["search-headless"]);
@@ -329,12 +344,16 @@ export default function (pi: ExtensionAPI) {
       let engine: SearchEngine = "searxng";
 
       try {
+        let stdout: string;
+        if (process.env.SEARCH_HEADLESS_API_URL) {
+          stdout = await remoteRequest("search", { query, limit: limitArg, paginate }, signal);
+        } else {
         const settings = searchSettings();
         engine = settings.engine;
         const bin = await resolveSearchHeadless();
 
         // `--` keeps a query that starts with a dash from being read as a flag.
-        const { stdout, stderr } = await runSearchHeadless(bin, [
+        ({ stdout } = await runSearchHeadless(bin, [
           "search",
           "--engine",
           engine,
@@ -346,7 +365,8 @@ export default function (pi: ExtensionAPI) {
           "json",
           "--",
           query,
-        ]);
+        ]));
+        }
 
         // Parse JSON response
         let response: SearchResponse;
@@ -517,9 +537,9 @@ export default function (pi: ExtensionAPI) {
       }
 
       try {
-        const bin = await resolveSearchHeadless();
-
-        const { stdout, stderr } = await runSearchHeadless(bin, [
+        const stdout = process.env.SEARCH_HEADLESS_API_URL
+          ? await remoteRequest("fetch", { url, maxChars: maxCharsArg }, signal)
+          : (await runSearchHeadless(await resolveSearchHeadless(), [
           "fetch",
           "--max-chars",
           String(maxCharsArg),
@@ -527,7 +547,7 @@ export default function (pi: ExtensionAPI) {
           "json",
           "--",
           url,
-        ]);
+        ])).stdout;
 
         // Parse JSON response
         let response: FetchedContent;
